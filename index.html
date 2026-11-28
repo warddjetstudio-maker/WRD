@@ -35,11 +35,14 @@ ul{list-style:none;margin:0;padding:0;max-height:220px;overflow:auto}li{padding:
  <div class="card"><h2>Envoyer des WRD</h2>
   <input id="to" type="email" placeholder="Email du destinataire"><input id="amt" type="number" step="0.000001" min="0" placeholder="Montant WRD">
   <button id="bsend">Envoyer</button><p class="sub">Le destinataire a 24 h pour accepter. Refus, expiration ou compte inexistant → les WRD vont au pool de la plateforme.</p></div>
- <div class="card"><h2>Acheter / Revendre</h2>
+ <div class="card"><h2>Acheter des WRD</h2>
+  <input id="buyc" type="number" step="0.01" min="0" placeholder="Coins à payer"><div class="sub" id="estb"></div>
+  <button id="bst" style="width:100%">Acheter</button>
+  <p class="sub">Tu paies en coins et les WRD arrivent directement sur ton solde (1 WRD = 500 coins).</p></div>
+ <div class="card"><h2>Revendre des WRD</h2>
   <input id="inv" type="number" step="0.000001" min="0" placeholder="Montant WRD"><div class="sub" id="est"></div>
-  <div class="row"><button id="bst">Acheter</button><button id="bun" class="g">Revendre</button></div>
-  <button id="ball" class="g" style="width:100%;margin-top:6px">Tout revendre</button>
-  <p class="sub">1 WRD = 500 coins. Acheter coûte des coins et fait monter le marché : si le marché double, 1 WRD acheté devient 2 WRD, revendables 1000 coins.</p>
+  <div class="row"><button id="bun" class="g">Revendre</button><button id="ball" class="g">Tout revendre</button></div>
+  <p class="sub">Tu récupères des coins (500 par WRD). Acheter fait monter le marché, revendre le fait baisser.</p>
   <button id="bred" class="g" style="width:100%">Redistribuer le pool aux détenteurs</button></div>
  <div class="card"><h2>Transactions reçues</h2><ul id="inc"></ul></div>
  <div class="card"><h2>Flux en direct</h2><ul id="feed"></ul></div>
@@ -169,10 +172,11 @@ async function sweep(){ // transactions en attente depuis plus de 24h → pool
 }
 
 // ---------- Acheter / Revendre (1 WRD = 500 coins) ----------
-$("inv").oninput=()=>{const a=+$("inv").value;$("est").textContent=a>0?`Coût : ${f(r2(a*BASE))} coins · il te resterait ${f(r2((me&&me.coins||0)-a*BASE))} coins`:""};
+$("buyc").oninput=()=>{const c=+$("buyc").value;$("estb").textContent=c>0?`→ tu reçois ${f(r6(c/BASE))} WRD · il te restera ${f(r2((me&&me.coins||0)-c))} coins`:""};
+$("inv").oninput=()=>{const a=+$("inv").value;$("est").textContent=a>0?`→ tu reçois ${f(r2(a*BASE))} coins`:""};
 const trade=buy=>run(async()=>{
-  const a=r6(+$("inv").value);if(!(a>0))throw Error("Montant invalide");
-  const val=r2(a*BASE),mm=m();
+  const val=buy?r2(+$("buyc").value):r2(r6(+$("inv").value)*BASE),a=buy?r6(val/BASE):r6(+$("inv").value),mm=m();
+  if(!(a>0)||!(val>0))throw Error("Montant invalide");
   await runTransaction(db,async t=>{
     const r=doc(db,"users",uid),sr=doc(db,"platform","supply"),s=await t.get(r),ss=await t.get(sr);
     const b=s.data().balance,c=s.data().coins||0,iv=s.data().invested||0,minted=ss.exists()?ss.data().minted:0;
@@ -183,7 +187,7 @@ const trade=buy=>run(async()=>{
     t.set(sr,{minted:r6(buy?minted+u:Math.max(0,minted-u))},{merge:true});
     t.set(doc(collection(db,"ledger")),{uid,type:buy?`Achat (−${f(val)} coins)`:`Revente (+${f(val)} coins)`,amount:buy?a:-a,ts:Date.now()})});
   await movePrice(buy?Math.min(a*0.05,0.02):-Math.min(a*0.1,0.029));
-  feed(`${f(a)} WRD ${buy?"achetés · marché ▲":"revendus · marché ▼"}`);$("inv").value="";$("est").textContent="";
+  feed(`${f(a)} WRD ${buy?"achetés · marché ▲":"revendus · marché ▼"}`);["buyc","inv"].forEach(i=>$(i).value="");$("estb").textContent=$("est").textContent="";
 });
 $("bst").onclick=trade(true);$("bun").onclick=trade(false);
 $("ball").onclick=()=>{if(me&&me.balance>0){$("inv").value=r6(me.balance*m());$("bun").onclick()}};
