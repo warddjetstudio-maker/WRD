@@ -28,7 +28,7 @@ ul{list-style:none;margin:0;padding:0;max-height:220px;overflow:auto}li{padding:
 <header><h1>◆ WRD</h1><div class="row" style="flex:none"><span id="who" class="sub"></span><button class="g" id="out" style="flex:none">Déconnexion</button></div></header>
 <main>
  <div class="card"><h2>Mon solde</h2><div class="big"><span id="bal">0</span> WRD</div><div class="sub">≈ <span id="eur">0</span> € · investis : <span id="stk">0</span> WRD</div></div>
- <div class="card"><h2>Cours en direct</h2><div class="big"><span id="price">1000</span> €</div><div class="sub">1 WRD · pool plateforme : <b id="pool">0</b> WRD</div></div>
+ <div class="card"><h2>Cours en direct</h2><div class="big"><span id="price">1000</span> €</div><div class="sub">1 WRD · pool plateforme : <b id="pool">0</b> WRD</div><div class="sub">Offre en circulation : <b id="sup">0</b> / 10 000 WRD</div></div>
  <div class="card full"><h2>Évolution du cours (temps réel)</h2><canvas id="cv" width="900" height="150"></canvas></div>
  <div class="card"><h2>Envoyer des WRD</h2>
   <input id="to" type="email" placeholder="Email du destinataire"><input id="amt" type="number" step="0.000001" min="0" placeholder="Montant WRD">
@@ -56,7 +56,7 @@ const app=initializeApp({
 const auth=getAuth(app),db=getFirestore(app),rdb=getDatabase(app);
 const $=i=>document.getElementById(i),r6=n=>Math.round(n*1e6)/1e6,f=n=>(+n).toLocaleString("fr-FR",{maximumFractionDigits:6});
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
-const WRD_EUR=1000,DAY=864e5;
+const WRD_EUR=1000,DAY=864e5,MAX=10000,BONUS=0.01;
 let me=null,uid=null,price=WRD_EUR,unsubs=[],timer=null;
 const err=e=>{$("msg").textContent=e?(e.message||e).replace("Firebase: ",""):"";if(e)setTimeout(()=>$("msg").textContent="",6000)};
 const run=fn=>async(...a)=>{try{err();await fn(...a)}catch(e){err(e)}};
@@ -76,10 +76,14 @@ onAuthStateChanged(auth,async u=>{
     // Bonus de bienvenue : 0.01 WRD, une seule fois
     const created=await runTransaction(db,async t=>{
       const r=doc(db,"users",uid),s=await t.get(r);if(s.exists())return false;
-      t.set(r,{email:u.email.toLowerCase(),name:u.displayName||u.email.split("@")[0],balance:0.01,staked:0,createdAt:serverTimestamp()});
-      t.set(doc(collection(db,"ledger")),{uid,type:"Bonus de bienvenue",amount:0.01,ts:Date.now()});
-      return true});
-    if(created)feed(`${u.email.split("@")[0]} a rejoint WRD (+0,01 WRD)`);
+      const sr=doc(db,"platform","supply"),ss=await t.get(sr),minted=ss.exists()?ss.data().minted:0;
+      const bonus=r6(minted+BONUS)<=MAX?BONUS:0; // plafond : 10 000 WRD au total
+      t.set(r,{email:u.email.toLowerCase(),name:u.displayName||u.email.split("@")[0],balance:bonus,staked:0,createdAt:serverTimestamp()});
+      if(bonus){t.set(sr,{minted:r6(minted+bonus)},{merge:true});
+        t.set(doc(collection(db,"ledger")),{uid,type:"Bonus de bienvenue",amount:bonus,ts:Date.now()})}
+      return bonus||-1});
+    if(created>0)feed(`${u.email.split("@")[0]} a rejoint WRD (+0,01 WRD)`);
+    if(created<0)err("Offre maximale de 10 000 WRD atteinte : plus de bonus de bienvenue.");
   }catch(e){return err(e)}
   listen();sweep();timer=setInterval(sweep,60000);
 });
@@ -93,6 +97,7 @@ async function movePrice(pct){
 function listen(){
   unsubs.push(onSnapshot(doc(db,"users",uid),s=>{me=s.data();if(!me)return;
     $("bal").textContent=f(me.balance);$("stk").textContent=f(me.staked);showEur()}));
+  unsubs.push(onSnapshot(doc(db,"platform","supply"),s=>$("sup").textContent=f(s.exists()?s.data().minted:0)));
   unsubs.push(onSnapshot(doc(db,"platform","pool"),s=>$("pool").textContent=f(s.exists()?s.data().balance:0)));
   unsubs.push(onSnapshot(query(collection(db,"transfers"),where("toEmail","==",auth.currentUser.email.toLowerCase()),where("status","==","pending")),s=>{
     $("inc").innerHTML=s.empty?'<li class="sub">Aucune transaction en attente</li>':s.docs.map(d=>{const x=d.data();
