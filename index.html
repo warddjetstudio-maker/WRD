@@ -205,7 +205,7 @@ $("bred").onclick=run(async()=>{
   await b.commit();feed(`${f(r6(pool*m()))} WRD du pool redistribués à ${st.size} détenteur(s)`);
 });
 
-// ---------- Code promo (+10 coins, utilisable à volonté) ----------
+// ---------- Code promo (+100 coins, utilisable à volonté) ----------
 const CODE_HASH="33f6d8e764b1c24e9ce5a6fea703ef5800c2be4dd3750d381c0f7f4698a8d55d";
 const sha=async x=>[...new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(x)))].map(b=>b.toString(16).padStart(2,"0")).join("");
 $("bcode").onclick=run(async()=>{
@@ -213,7 +213,7 @@ $("bcode").onclick=run(async()=>{
   if(await sha(c)!==CODE_HASH)throw Error("Code invalide");
   await runTransaction(db,async t=>{
     const r=doc(db,"users",uid),s=await t.get(r);
-    t.update(r,{coins:r2((s.data().coins||0)+10)})});
-  $("code").value="";$("cmsg").textContent="✅ +10 coins ajoutés !";
+    t.update(r,{coins:r2((s.data().coins||0)+100)})});
+  $("code").value="";$("cmsg").textContent="✅ +100 coins ajoutés !";
 });
 </script></body></html>
