@@ -15,6 +15,7 @@ button.g{background:#243049;color:var(--t)}button.d{background:var(--r);color:#f
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.row>*{flex:1}
 ul{list-style:none;margin:0;padding:0;max-height:220px;overflow:auto}li{padding:7px 0;border-bottom:1px solid var(--b);font-size:13px;display:flex;justify-content:space-between;gap:8px}
 .pos{color:var(--a)}.neg{color:var(--r)}#msg{min-height:20px;padding:0 16px;color:var(--r);text-align:center}
+#coins{font-size:44px}#coins:not(.pos):not(.neg){color:#ffd166}#coins{transition:color .3s}
 #auth{max-width:380px;margin:60px auto}canvas{width:100%;height:150px}
 </style></head><body>
 <div id="msg"></div>
@@ -27,17 +28,18 @@ ul{list-style:none;margin:0;padding:0;max-height:220px;overflow:auto}li{padding:
 <div id="app" hidden>
 <header><h1>◆ WRD</h1><div class="row" style="flex:none"><span id="who" class="sub"></span><button class="g" id="out" style="flex:none">Déconnexion</button></div></header>
 <main>
- <div class="card"><h2>Mon solde</h2><div class="big"><span id="bal">0</span> WRD</div><div class="sub">🪙 <b id="coins">0</b> coins · WRD ≈ <span id="eur">0</span> coins</div><div class="sub">Investi : <span id="cost">0</span> coins · Gain/perte : <b id="pnl">0</b></div></div>
- <div class="card"><h2>Cours en direct</h2><div class="big"><span id="price">500</span> coins</div><div class="sub">1 WRD · pool plateforme : <b id="pool">0</b> WRD</div><div class="sub">Offre en circulation : <b id="sup">0</b> / 10 000 WRD</div></div>
+ <div class="card"><h2>🪙 Mes coins</h2><div class="big" id="coins">0</div><div class="sub">Solde disponible pour acheter des WRD</div></div>
+ <div class="card"><h2>Mon solde</h2><div class="big"><span id="bal">0</span> WRD</div><div class="sub">Valeur actuelle : <span id="eur">0</span> coins</div><div class="sub">Investi : <span id="cost">0</span> coins · Gain/perte : <b id="pnl">0</b></div></div>
+ <div class="card"><h2>Cours en direct</h2><div class="big">×<span id="price">1</span></div><div class="sub">Multiplicateur du marché (départ ×1) · 1 WRD = 500 coins</div><div class="sub">Pool plateforme : <b id="pool">0</b> WRD · WRD créés : <b id="sup">0</b> / 10 000</div></div>
  <div class="card full"><h2>Évolution du cours (temps réel)</h2><canvas id="cv" width="900" height="150"></canvas></div>
  <div class="card"><h2>Envoyer des WRD</h2>
   <input id="to" type="email" placeholder="Email du destinataire"><input id="amt" type="number" step="0.000001" min="0" placeholder="Montant WRD">
   <button id="bsend">Envoyer</button><p class="sub">Le destinataire a 24 h pour accepter. Refus, expiration ou compte inexistant → les WRD vont au pool de la plateforme.</p></div>
- <div class="card"><h2>Investir / Revendre</h2>
+ <div class="card"><h2>Acheter / Revendre</h2>
   <input id="inv" type="number" step="0.000001" min="0" placeholder="Montant WRD"><div class="sub" id="est"></div>
-  <div class="row"><button id="bst">Investir</button><button id="bun" class="g">Revendre</button></div>
+  <div class="row"><button id="bst">Acheter</button><button id="bun" class="g">Revendre</button></div>
   <button id="ball" class="g" style="width:100%;margin-top:6px">Tout revendre</button>
-  <p class="sub">1 WRD = 500 coins au départ. Investir te donne des WRD (le cours monte), revendre te donne des coins (le cours baisse).</p>
+  <p class="sub">1 WRD = 500 coins. Acheter coûte des coins et fait monter le marché : si le marché double, 1 WRD acheté devient 2 WRD, revendables 1000 coins.</p>
   <button id="bred" class="g" style="width:100%">Redistribuer le pool aux détenteurs</button></div>
  <div class="card"><h2>Transactions reçues</h2><ul id="inc"></ul></div>
  <div class="card"><h2>Flux en direct</h2><ul id="feed"></ul></div>
@@ -58,7 +60,7 @@ const auth=getAuth(app),db=getFirestore(app),rdb=getDatabase(app);
 const $=i=>document.getElementById(i),r6=n=>Math.round(n*1e6)/1e6,r2=n=>Math.round(n*100)/100,f=n=>(+n).toLocaleString("fr-FR",{maximumFractionDigits:6});
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const BASE=500,DAY=864e5,MAX=10000,BONUS=0.01;
-let me=null,uid=null,price=BASE,unsubs=[],timer=null;
+let me=null,uid=null,price=BASE,poolU=0,supU=0,incDocs=[],prevCoins=null,unsubs=[],timer=null;
 const err=e=>{$("msg").textContent=e?(e.message||e).replace("Firebase: ",""):"";if(e)setTimeout(()=>$("msg").textContent="",6000)};
 const run=fn=>async(...a)=>{try{err();await fn(...a)}catch(e){err(e)}};
 
@@ -69,7 +71,7 @@ $("bin").onclick=run(()=>signInWithEmailAndPassword(auth,$("em").value,$("pw").v
 $("out").onclick=()=>signOut(auth);
 
 onAuthStateChanged(auth,async u=>{
-  unsubs.forEach(x=>x());unsubs=[];clearInterval(timer);
+  unsubs.forEach(x=>x());unsubs=[];clearInterval(timer);prevCoins=null;
   $("auth").hidden=!!u;$("app").hidden=!u;
   if(!u){me=null;uid=null;return}
   uid=u.uid;$("who").textContent=u.email;
@@ -96,27 +98,34 @@ async function movePrice(pct){
   push(ref(rdb,"market/history"),{p:s.snapshot.val(),t:Date.now()});
 }
 function listen(){
-  unsubs.push(onSnapshot(doc(db,"users",uid),s=>{me=s.data();if(!me)return;
-    $("bal").textContent=f(me.balance);$("coins").textContent=f(me.coins||0);showEur()}));
-  unsubs.push(onSnapshot(doc(db,"platform","supply"),s=>$("sup").textContent=f(s.exists()?s.data().minted:0)));
-  unsubs.push(onSnapshot(doc(db,"platform","pool"),s=>$("pool").textContent=f(s.exists()?s.data().balance:0)));
-  unsubs.push(onSnapshot(query(collection(db,"transfers"),where("toEmail","==",auth.currentUser.email.toLowerCase()),where("status","==","pending")),s=>{
-    $("inc").innerHTML=s.empty?'<li class="sub">Aucune transaction en attente</li>':s.docs.map(d=>{const x=d.data();
-      return `<li><span>${esc(x.fromEmail)} → <b class="pos">${f(x.amount)} WRD</b></span><span class="row" style="flex:none"><button data-a="${d.id}">Accepter</button><button class="d" data-r="${d.id}">Refuser</button></span></li>`}).join("");
-    $("inc").querySelectorAll("[data-a]").forEach(b=>b.onclick=run(()=>accept(b.dataset.a)));
-    $("inc").querySelectorAll("[data-r]").forEach(b=>b.onclick=run(()=>refuse(b.dataset.r)))}));
+  unsubs.push(onSnapshot(doc(db,"users",uid),s=>{me=s.data();if(!me)return;render()}));
+  unsubs.push(onSnapshot(doc(db,"platform","supply"),s=>{supU=s.exists()?s.data().minted:0;render()}));
+  unsubs.push(onSnapshot(doc(db,"platform","pool"),s=>{poolU=s.exists()?s.data().balance:0;render()}));
+  unsubs.push(onSnapshot(query(collection(db,"transfers"),where("toEmail","==",auth.currentUser.email.toLowerCase()),where("status","==","pending")),s=>{incDocs=s.docs.map(d=>({id:d.id,...d.data()}));render()}));
   unsubs.push(onSnapshot(query(collection(db,"ledger"),where("uid","==",uid)),s=>{
     $("led").innerHTML=s.docs.map(d=>d.data()).sort((a,b)=>b.ts-a.ts).slice(0,40).map(x=>
       `<li><span>${esc(x.type)} <span class="sub">${new Date(x.ts).toLocaleString("fr-FR")}</span></span><b class="${x.amount>=0?"pos":"neg"}">${x.amount>0?"+":""}${f(x.amount)} WRD</b></li>`).join("")||'<li class="sub">Rien pour le moment</li>'}));
-  const o1=onValue(ref(rdb,"market/price"),s=>{price=s.val()||BASE;$("price").textContent=f(price);showEur()});
+  const o1=onValue(ref(rdb,"market/price"),s=>{price=s.val()||BASE;$("price").textContent=f(r2(price/BASE));render()});
   const o2=onValue(rq(ref(rdb,"market/history"),limitToLast(60)),s=>draw(Object.values(s.val()||{}).map(x=>x.p)));
   const o3=onValue(rq(ref(rdb,"market/feed"),limitToLast(10)),s=>{
     $("feed").innerHTML=Object.values(s.val()||{}).reverse().map(x=>`<li><span>${esc(x.m)}</span><span class="sub">${new Date(x.t).toLocaleTimeString("fr-FR")}</span></li>`).join("")});
   unsubs.push(o1,o2,o3);
 }
-const showEur=()=>{if(!me)return;const v=me.balance*price,c=me.invested||0,g=v-c,e=$("pnl");
-  $("eur").textContent=f(r2(v));$("cost").textContent=f(r2(c));
-  e.textContent=`${g>=0?"+":""}${f(r2(g))} coins${c>0?` (${g>=0?"+":""}${(g/c*100).toFixed(1)} %)`:""}`;e.className=g>=0?"pos":"neg"};
+const m=()=>price/BASE;
+function renderInc(){
+  $("inc").innerHTML=incDocs.length?incDocs.map(x=>`<li><span>${esc(x.fromEmail)} → <b class="pos">${f(r6(x.amount*m()))} WRD</b></span><span class="row" style="flex:none"><button data-a="${x.id}">Accepter</button><button class="d" data-r="${x.id}">Refuser</button></span></li>`).join(""):'<li class="sub">Aucune transaction en attente</li>';
+  $("inc").querySelectorAll("[data-a]").forEach(b=>b.onclick=run(()=>accept(b.dataset.a)));
+  $("inc").querySelectorAll("[data-r]").forEach(b=>b.onclick=run(()=>refuse(b.dataset.r)));
+}
+function render(){
+  if(me){const v=me.balance*price,c=me.invested||0,g=v-c,e=$("pnl"),co=me.coins||0,ce=$("coins");
+    $("bal").textContent=f(r6(me.balance*m()));ce.textContent=f(co);
+    if(prevCoins!==null&&co!==prevCoins){ce.className=co<prevCoins?"big neg":"big pos";setTimeout(()=>ce.className="big",2500)}
+    prevCoins=co;
+    $("eur").textContent=f(r2(v));$("cost").textContent=f(r2(c));
+    e.textContent=`${g>=0?"+":""}${f(r2(g))} coins${c>0?` (${g>=0?"+":""}${(g/c*100).toFixed(1)} %)`:""}`;e.className=g>=0?"pos":"neg"}
+  $("pool").textContent=f(r6(poolU*m()));$("sup").textContent=f(supU);renderInc();
+}
 function draw(p){
   const c=$("cv"),x=c.getContext("2d");x.clearRect(0,0,c.width,c.height);if(p.length<2)return;
   const mn=Math.min(...p),mx=Math.max(...p),h=c.height-20;
@@ -126,15 +135,15 @@ function draw(p){
 
 // ---------- Transactions ----------
 $("bsend").onclick=run(async()=>{
-  const to=$("to").value.trim().toLowerCase(),a=r6(+$("amt").value),from=auth.currentUser.email.toLowerCase();
+  const to=$("to").value.trim().toLowerCase(),a=r6(+$("amt").value),u=r6(a/m()),from=auth.currentUser.email.toLowerCase();
   if(!to||!(a>0))throw Error("Email et montant valides requis");if(to===from)throw Error("Impossible de t'envoyer des WRD");
   const q=await getDocs(query(collection(db,"users"),where("email","==",to)));const tgt=q.docs[0];
   const pooled=await runTransaction(db,async t=>{
-    const mr=doc(db,"users",uid),s=await t.get(mr);if(s.data().balance<a)throw Error("Solde insuffisant");
-    t.update(mr,{balance:r6(s.data().balance-a)});
-    const base={fromUid:uid,fromEmail:from,toEmail:to,amount:a,createdAt:Date.now()};
+    const mr=doc(db,"users",uid),s=await t.get(mr);if(s.data().balance<u-1e-5)throw Error("Solde insuffisant");
+    t.update(mr,{balance:r6(Math.max(0,s.data().balance-u))});
+    const base={fromUid:uid,fromEmail:from,toEmail:to,amount:u,createdAt:Date.now()};
     if(tgt){t.set(doc(collection(db,"transfers")),{...base,status:"pending"})}
-    else{t.set(doc(collection(db,"transfers")),{...base,status:"pooled"});t.set(doc(db,"platform","pool"),{balance:increment(a)},{merge:true})}
+    else{t.set(doc(collection(db,"transfers")),{...base,status:"pooled"});t.set(doc(db,"platform","pool"),{balance:increment(u)},{merge:true})}
     t.set(doc(collection(db,"ledger")),{uid,type:tgt?`Envoi à ${to} (en attente)`:`Destinataire introuvable → pool`,amount:-a,ts:Date.now()});
     return !tgt});
   feed(pooled?`${f(a)} WRD envoyés au pool (destinataire inexistant)`:`Transaction de ${f(a)} WRD en attente`);
@@ -144,7 +153,7 @@ async function accept(id){
   await runTransaction(db,async t=>{
     const tr=doc(db,"transfers",id),s=await t.get(tr);if(!s.exists()||s.data().status!=="pending")throw Error("Transaction indisponible");
     const a=s.data().amount;t.update(tr,{status:"done"});t.update(doc(db,"users",uid),{balance:increment(a)});
-    t.set(doc(collection(db,"ledger")),{uid,type:`Reçu de ${s.data().fromEmail}`,amount:a,ts:Date.now()})});
+    t.set(doc(collection(db,"ledger")),{uid,type:`Reçu de ${s.data().fromEmail}`,amount:r6(a*m()),ts:Date.now()})});
   feed("Transaction acceptée et terminée");
 }
 const toPool=(id,why)=>runTransaction(db,async t=>{
@@ -153,30 +162,31 @@ const toPool=(id,why)=>runTransaction(db,async t=>{
   t.set(doc(db,"platform","pool"),{balance:increment(s.data().amount)},{merge:true});
   t.set(doc(collection(db,"ledger")),{uid:s.data().fromUid,type:`Transaction ${why==="refus"?"refusée":"expirée"} → pool`,amount:0,ts:Date.now()});
   return s.data().amount});
-async function refuse(id){const a=await toPool(id,"refus");if(a)feed(`${f(a)} WRD refusés → pool de la plateforme`)}
+async function refuse(id){const a=await toPool(id,"refus");if(a)feed(`${f(r6(a*m()))} WRD refusés → pool de la plateforme`)}
 async function sweep(){ // transactions en attente depuis plus de 24h → pool
   try{const s=await getDocs(query(collection(db,"transfers"),where("status","==","pending")));
-    for(const d of s.docs)if(Date.now()-d.data().createdAt>DAY){const a=await toPool(d.id,"exp");if(a)feed(`${f(a)} WRD expirés → pool de la plateforme`)}}catch(e){}
+    for(const d of s.docs)if(Date.now()-d.data().createdAt>DAY){const a=await toPool(d.id,"exp");if(a)feed(`${f(r6(a*m()))} WRD expirés → pool de la plateforme`)}}catch(e){}
 }
 
-// ---------- Investir / Revendre (1 WRD = cours en coins) ----------
-$("inv").oninput=()=>{const a=+$("inv").value;$("est").textContent=a>0?`≈ ${f(r2(a*price))} coins au cours actuel`:""};
+// ---------- Acheter / Revendre (1 WRD = 500 coins) ----------
+$("inv").oninput=()=>{const a=+$("inv").value;$("est").textContent=a>0?`Coût : ${f(r2(a*BASE))} coins · il te resterait ${f(r2((me&&me.coins||0)-a*BASE))} coins`:""};
 const trade=buy=>run(async()=>{
   const a=r6(+$("inv").value);if(!(a>0))throw Error("Montant invalide");
-  const val=r2(a*price);if(val<=0)throw Error("Montant trop petit");
+  const val=r2(a*BASE),mm=m();
   await runTransaction(db,async t=>{
     const r=doc(db,"users",uid),sr=doc(db,"platform","supply"),s=await t.get(r),ss=await t.get(sr);
     const b=s.data().balance,c=s.data().coins||0,iv=s.data().invested||0,minted=ss.exists()?ss.data().minted:0;
-    if(buy){if(c<val)throw Error("Pas assez de coins");if(r6(minted+a)>MAX)throw Error("Offre maximale de 10 000 WRD atteinte")}
-    else if(b<a)throw Error("Pas assez de WRD");
-    t.update(r,{balance:r6(buy?b+a:b-a),coins:r2(buy?c-val:c+val),invested:r2(buy?iv+val:iv*(1-a/b))});
-    t.set(sr,{minted:r6(buy?minted+a:minted-a)},{merge:true});
-    t.set(doc(collection(db,"ledger")),{uid,type:buy?`Investissement (−${f(val)} coins)`:`Revente (+${f(val)} coins)`,amount:buy?a:-a,ts:Date.now()})});
+    let u=r6(a/mm);if(!buy&&Math.abs(u-b)<1e-5)u=b;
+    if(buy){if(c<val)throw Error("Pas assez de coins");if(r6(minted+u)>MAX)throw Error("Offre maximale de 10 000 WRD atteinte")}
+    else if(b<u)throw Error("Pas assez de WRD");
+    t.update(r,{balance:r6(buy?b+u:b-u),coins:r2(buy?c-val:c+val),invested:r2(buy?iv+val:iv*(1-u/b))});
+    t.set(sr,{minted:r6(buy?minted+u:Math.max(0,minted-u))},{merge:true});
+    t.set(doc(collection(db,"ledger")),{uid,type:buy?`Achat (−${f(val)} coins)`:`Revente (+${f(val)} coins)`,amount:buy?a:-a,ts:Date.now()})});
   await movePrice(buy?Math.min(a*0.05,0.02):-Math.min(a*0.1,0.029));
-  feed(`${f(a)} WRD ${buy?"achetés · cours ▲":"revendus · cours ▼"}`);$("inv").value="";$("est").textContent="";
+  feed(`${f(a)} WRD ${buy?"achetés · marché ▲":"revendus · marché ▼"}`);$("inv").value="";$("est").textContent="";
 });
 $("bst").onclick=trade(true);$("bun").onclick=trade(false);
-$("ball").onclick=()=>{if(me&&me.balance>0){$("inv").value=me.balance;$("bun").onclick()}};
+$("ball").onclick=()=>{if(me&&me.balance>0){$("inv").value=r6(me.balance*m());$("bun").onclick()}};
 
 // ---------- Redistribution du pool ----------
 $("bred").onclick=run(async()=>{
@@ -186,7 +196,7 @@ $("bred").onclick=run(async()=>{
   const tot=st.docs.reduce((s,d)=>s+d.data().balance,0);if(!tot)throw Error("Aucun détenteur à rémunérer");
   const b=writeBatch(db);b.set(pr,{balance:increment(-pool)},{merge:true});
   st.docs.forEach(d=>{const share=r6(pool*d.data().balance/tot);
-    b.update(d.ref,{balance:increment(share)});b.set(doc(collection(db,"ledger")),{uid:d.id,type:"Redistribution du pool",amount:share,ts:Date.now()})});
-  await b.commit();feed(`${f(pool)} WRD du pool redistribués à ${st.size} détenteur(s)`);
+    b.update(d.ref,{balance:increment(share)});b.set(doc(collection(db,"ledger")),{uid:d.id,type:"Redistribution du pool",amount:r6(share*m()),ts:Date.now()})});
+  await b.commit();feed(`${f(r6(pool*m()))} WRD du pool redistribués à ${st.size} détenteur(s)`);
 });
 </script></body></html>
