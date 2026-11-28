@@ -47,6 +47,7 @@ ul{list-style:none;margin:0;padding:0;max-height:220px;overflow:auto}li{padding:
  <div class="card"><h2>Transactions reçues</h2><ul id="inc"></ul></div>
  <div class="card"><h2>Flux en direct</h2><ul id="feed"></ul></div>
  <div class="card full"><h2>Mon historique</h2><ul id="led"></ul></div>
+ <div class="card full"><h2>🎁 Code promo</h2><div class="row"><input id="code" placeholder="Entre un code pour recevoir des coins"><button id="bcode" style="flex:none">Valider</button></div><div class="sub" id="cmsg"></div></div>
 </main></div>
 
 <script type="module">
@@ -202,5 +203,18 @@ $("bred").onclick=run(async()=>{
   st.docs.forEach(d=>{const share=r6(pool*d.data().balance/tot);
     b.update(d.ref,{balance:increment(share)});b.set(doc(collection(db,"ledger")),{uid:d.id,type:"Redistribution du pool",amount:r6(share*m()),ts:Date.now()})});
   await b.commit();feed(`${f(r6(pool*m()))} WRD du pool redistribués à ${st.size} détenteur(s)`);
+});
+
+// ---------- Code promo (+10 coins, une fois par compte) ----------
+const CODE_HASH="33f6d8e764b1c24e9ce5a6fea703ef5800c2be4dd3750d381c0f7f4698a8d55d";
+const sha=async x=>[...new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(x)))].map(b=>b.toString(16).padStart(2,"0")).join("");
+$("bcode").onclick=run(async()=>{
+  $("cmsg").textContent="";const c=$("code").value.trim();if(!c)throw Error("Entre un code");
+  if(await sha(c)!==CODE_HASH)throw Error("Code invalide");
+  await runTransaction(db,async t=>{
+    const r=doc(db,"users",uid),s=await t.get(r),used=s.data().codes||[];
+    if(used.includes(CODE_HASH))throw Error("Code déjà utilisé sur ce compte");
+    t.update(r,{coins:r2((s.data().coins||0)+10),codes:[...used,CODE_HASH]})});
+  $("code").value="";$("cmsg").textContent="✅ +10 coins ajoutés !";
 });
 </script></body></html>
